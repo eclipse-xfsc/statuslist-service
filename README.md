@@ -83,7 +83,7 @@ A typical payload is:
 
 ```json
 {
-  "iss": "https://issuer.example/v1/tenants/example/status",
+  "iss": "did:web:issuer.example",
   "sub": "https://issuer.example/v1/tenants/example/status/2",
   "iat": 1788681256,
   "exp": 1820217256,
@@ -97,6 +97,7 @@ A typical payload is:
 For this representation:
 
 - `typ` is `statuslist+jwt`.
+- `iss` is the DID of the list, whose key signs the token (`kid` is `<iss>#<key>`), the same issuer as the W3C credential representation. A list stored without a DID keeps its origin as `iss`.
 - `sub` identifies the concrete public status-list resource.
 - `status_list.bits` defines the number of bits per status value.
 - `status_list.lst` contains the compressed status list.
@@ -647,6 +648,7 @@ Token Status List tests should verify:
 - `Content-Type: application/statuslist+jwt`,
 - `typ: statuslist+jwt`,
 - signing algorithm and `kid`,
+- `iss` equals the DID of the `kid`,
 - `sub` equals the concrete public status-list URL,
 - `status_list.bits`,
 - base64url without padding,
