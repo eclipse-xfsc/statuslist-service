@@ -20,7 +20,7 @@ import (
 // token (the DID of the kid, see tokenHeader), the same issuer as the status
 // list credential, so a relying party can resolve the signing key from the
 // issuer. A list stored without a DID keeps its origin as iss.
-func tokenClaims(statusList string, did string, origin string, bits int, listID int, now time.Time) map[string]any {
+func tokenClaims(statusList, did, origin string, bits, listID int, now time.Time) map[string]any {
 	issuer := did
 	if issuer == "" {
 		issuer = origin
@@ -40,7 +40,7 @@ func tokenClaims(statusList string, did string, origin string, bits int, listID 
 
 // tokenHeader builds the JOSE header of a Status List Token: the signing key
 // is named by the DID and the key name.
-func tokenHeader(did string, key string) map[string]any {
+func tokenHeader(did, key string) map[string]any {
 	return map[string]any{
 		"kid": did + "#" + key,
 		"typ": "statuslist+jwt",
