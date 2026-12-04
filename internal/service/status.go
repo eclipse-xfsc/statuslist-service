@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"math/bits"
 	"strings"
 	"time"
 
@@ -83,6 +84,12 @@ func (s *StatusService) GetList(ctx context.Context, p *status.GetListPayload) (
 
 	switch content {
 	case "application/statuslist+jwt":
+		// Preserve existing database revocation bits while publishing the IETF
+		// Token Status List's least-significant-bit-first representation.
+		encodedList, err = encodeTokenStatusList(statusList.Bitstring)
+		if err != nil {
+			return nil, err
+		}
 		token, err := signer.RequestTokenSigning(
 			p.TenantID,
 			groupid,
@@ -112,6 +119,14 @@ func (s *StatusService) GetList(ctx context.Context, p *status.GetListPayload) (
 			"list":    encodedList,
 		}, nil
 	}
+}
+
+func encodeTokenStatusList(stored []byte) (string, error) {
+	wire := make([]byte, len(stored))
+	for i, value := range stored {
+		wire[i] = bits.Reverse8(value)
+	}
+	return encodeStatusList(wire)
 }
 
 func encodeStatusList(bitstring []byte) (string, error) {
@@ -195,26 +210,6 @@ func buildStatusList2021Credential(list *database.StatusListWithSigner, encodedL
 			"encodedList":   encodedList,
 		},
 	}
-}
-
-func preferredContentType(accept string) string {
-	value := strings.TrimSpace(accept)
-
-	value = strings.ToLower(value)
-
-	if strings.Contains(value, "application/vc+ld+json") {
-		return "vc+ld+json"
-	}
-
-	if strings.Contains(value, "application/statuslist+jwt") {
-		return "statuslist+jwt"
-	}
-
-	if strings.Contains(value, "application/json") {
-		return "json"
-	}
-
-	return value
 }
 
 func normalizedListType(value string) string {

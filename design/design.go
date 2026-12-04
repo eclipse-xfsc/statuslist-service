@@ -1,131 +1,131 @@
 package design
 
-import . "goa.design/goa/v3/dsl"
+import "goa.design/goa/v3/dsl"
 
-var _ = API("statuslist", func() {
-	Title("XFSC Status List Service")
-	Description("Status list REST API")
+var _ = dsl.API("statuslist", func() {
+	dsl.Title("XFSC Status List Service")
+	dsl.Description("Status list REST API")
 
-	Server("statuslist", func() {
-		Host("default", func() {
-			URI("http://localhost:8080")
+	dsl.Server("statuslist", func() {
+		dsl.Host("default", func() {
+			dsl.URI("http://localhost:8080")
 		})
 	})
 })
 
-var StatusListResult = ResultType("application/vnd.xfsc.status-list", func() {
-	TypeName("StatusListResult")
+var StatusListResult = dsl.ResultType("application/vnd.xfsc.status-list", func() {
+	dsl.TypeName("StatusListResult")
 
-	Attributes(func() {
-		Attribute("tenantId", String)
-		Attribute("listId", Int)
-		Attribute("list", String)
-		Required("tenantId", "listId", "list")
+	dsl.Attributes(func() {
+		dsl.Attribute("tenantId", dsl.String)
+		dsl.Attribute("listId", dsl.Int)
+		dsl.Attribute("list", dsl.String)
+		dsl.Required("tenantId", "listId", "list")
 	})
 
-	View("default", func() {
-		Attribute("tenantId")
-		Attribute("listId")
-		Attribute("list")
-	})
-})
-
-var RevokeResult = ResultType("application/vnd.xfsc.status-list-revoke", func() {
-	TypeName("RevokeResult")
-
-	Attributes(func() {
-		Attribute("tenantId", String)
-		Attribute("listId", Int)
-		Attribute("index", Int)
-		Attribute("status", String)
-		Required("tenantId", "listId", "index", "status")
-	})
-
-	View("default", func() {
-		Attribute("tenantId")
-		Attribute("listId")
-		Attribute("index")
-		Attribute("status")
+	dsl.View("default", func() {
+		dsl.Attribute("tenantId")
+		dsl.Attribute("listId")
+		dsl.Attribute("list")
 	})
 })
 
-var ServiceError = ResultType("application/vnd.xfsc.error", func() {
-	TypeName("ErrorResult")
+var RevokeResult = dsl.ResultType("application/vnd.xfsc.status-list-revoke", func() {
+	dsl.TypeName("RevokeResult")
 
-	Attributes(func() {
-		Attribute("message", String)
-		Attribute("status", Int)
-		Required("message", "status")
+	dsl.Attributes(func() {
+		dsl.Attribute("tenantId", dsl.String)
+		dsl.Attribute("listId", dsl.Int)
+		dsl.Attribute("index", dsl.Int)
+		dsl.Attribute("status", dsl.String)
+		dsl.Required("tenantId", "listId", "index", "status")
 	})
 
-	View("default", func() {
-		Attribute("message")
-		Attribute("status")
+	dsl.View("default", func() {
+		dsl.Attribute("tenantId")
+		dsl.Attribute("listId")
+		dsl.Attribute("index")
+		dsl.Attribute("status")
 	})
 })
 
-var _ = Service("status", func() {
-	Description("Status list endpoints")
+var ServiceError = dsl.ResultType("application/vnd.xfsc.error", func() {
+	dsl.TypeName("ErrorResult")
 
-	Error("bad_request", ServiceError)
-	Error("internal_error", ServiceError)
+	dsl.Attributes(func() {
+		dsl.Attribute("message", dsl.String)
+		dsl.Attribute("status", dsl.Int)
+		dsl.Required("message", "status")
+	})
 
-	Method("health", func() {
-		Result(String)
+	dsl.View("default", func() {
+		dsl.Attribute("message")
+		dsl.Attribute("status")
+	})
+})
 
-		HTTP(func() {
-			GET("/health")
+var _ = dsl.Service("status", func() {
+	dsl.Description("Status list endpoints")
 
-			Response(StatusOK)
+	dsl.Error("bad_request", ServiceError)
+	dsl.Error("internal_error", ServiceError)
+
+	dsl.Method("health", func() {
+		dsl.Result(dsl.String)
+
+		dsl.HTTP(func() {
+			dsl.GET("/health")
+
+			dsl.Response(dsl.StatusOK)
 		})
 	})
 
-	Method("getList", func() {
-		Description("Returns a status list as JSON, JWT status list, or StatusList2021 credential depending on Content-Type.")
+	dsl.Method("getList", func() {
+		dsl.Description("Returns a status list as JSON, JWT status list, or StatusList2021 credential depending on Content-Type.")
 
-		Payload(func() {
-			Attribute("tenantId", String)
-			Attribute("listId", Int)
-			Attribute("accept", String)
-			Attribute("groupId", String)
+		dsl.Payload(func() {
+			dsl.Attribute("tenantId", dsl.String)
+			dsl.Attribute("listId", dsl.Int)
+			dsl.Attribute("accept", dsl.String)
+			dsl.Attribute("groupId", dsl.String)
 
-			Required("tenantId", "listId")
+			dsl.Required("tenantId", "listId")
 		})
 
-		Result(Any)
+		dsl.Result(dsl.Any)
 
-		HTTP(func() {
-			GET("/v1/tenants/{tenantId}/status/{listId}")
+		dsl.HTTP(func() {
+			dsl.GET("/v1/tenants/{tenantId}/status/{listId}")
 
-			Param("tenantId")
-			Param("listId")
+			dsl.Param("tenantId")
+			dsl.Param("listId")
 
-			Header("accept:Accept")
-			Header("groupId:X-Group-Id")
+			dsl.Header("accept:Accept")
+			dsl.Header("groupId:X-Group-Id")
 
-			Response(StatusOK)
+			dsl.Response(dsl.StatusOK)
 		})
 	})
 
-	Method("revoke", func() {
-		Description("Revokes a credential by setting the bit at the given index.")
+	dsl.Method("revoke", func() {
+		dsl.Description("Revokes a credential by setting the bit at the given index.")
 
-		Payload(func() {
-			Attribute("tenantId", String)
-			Attribute("listId", Int)
-			Attribute("index", Int)
+		dsl.Payload(func() {
+			dsl.Attribute("tenantId", dsl.String)
+			dsl.Attribute("listId", dsl.Int)
+			dsl.Attribute("index", dsl.Int)
 
-			Required("tenantId", "listId", "index")
+			dsl.Required("tenantId", "listId", "index")
 		})
 
-		Result(RevokeResult)
+		dsl.Result(RevokeResult)
 
-		HTTP(func() {
-			POST("/status/{tenantId}/{listId}/revoke/{index}")
+		dsl.HTTP(func() {
+			dsl.POST("/status/{tenantId}/{listId}/revoke/{index}")
 
-			Response(StatusOK)
-			Response("bad_request", StatusBadRequest)
-			Response("internal_error", StatusInternalServerError)
+			dsl.Response(dsl.StatusOK)
+			dsl.Response("bad_request", dsl.StatusBadRequest)
+			dsl.Response("internal_error", dsl.StatusInternalServerError)
 		})
 	})
 })

@@ -108,7 +108,7 @@ func RequestTokenSigning(
 	}
 
 	if tokenReply.Error != nil {
-		return nil, fmt.Errorf(tokenReply.Error.Msg)
+		return nil, fmt.Errorf("%s", tokenReply.Error.Msg)
 	}
 
 	return tokenReply.Token, nil

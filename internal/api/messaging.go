@@ -11,10 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/bits"
 	"mime"
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/cloudevents/sdk-go/v2/event"
 	cloudeventprovider "github.com/eclipse-xfsc/cloud-event-provider"
@@ -118,6 +120,8 @@ func handleCreate(ctx context.Context, event event.Event) (*event.Event, error) 
 }
 
 func handleVerify(ctx context.Context, event event.Event) (*event.Event, error) {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
 	var eventData messaging.VerifyStatusListEntryRequest
 	if err := json.Unmarshal(event.Data(), &eventData); err != nil {
 		log.Error(err)
@@ -126,7 +130,7 @@ func handleVerify(ctx context.Context, event event.Event) (*event.Event, error) 
 
 	log.Infof("new verify event: %v", eventData)
 
-	request, err := http.NewRequest(http.MethodGet, eventData.StatusUrl, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, eventData.StatusUrl, nil)
 	if err != nil {
 		log.Error(err)
 		return nil, err
@@ -159,7 +163,7 @@ func handleVerify(ctx context.Context, event event.Event) (*event.Event, error) 
 		return nil, err
 	}
 
-	req, err := http.NewRequest(http.MethodPost, statusConf.SignerUrl+"/credential/verify", bytes.NewBuffer(verPayloadBytes))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, signerVerifyURL(statusConf.SignerUrl), bytes.NewBuffer(verPayloadBytes))
 	if err != nil {
 		log.Error(err)
 		return nil, err
@@ -168,6 +172,11 @@ func handleVerify(ctx context.Context, event event.Event) (*event.Event, error) 
 	req.Header.Add("Content-Type", "application/json")
 	req.Header.Add("x-namespace", eventData.Namespace)
 	req.Header.Add("x-group", eventData.Group)
+	format := "ldp_vc"
+	if accept == "application/statuslist+jwt" {
+		format = "statuslist+jwt"
+	}
+	req.Header.Set("x-format", format)
 
 	verRes, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -201,11 +210,23 @@ func handleVerify(ctx context.Context, event event.Event) (*event.Event, error) 
 	if contentType == "" {
 		contentType = accept
 	}
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil || mediaType != accept {
+		return nil, errors.New("unexpected status list content type")
+	}
+	if format == "statuslist+jwt" {
+		if err := validateTokenStatusSubject(respBody, eventData.StatusUrl); err != nil {
+			return nil, err
+		}
+	}
 
 	bitstring, err := decodeVerifiedStatusList(respBody, contentType)
 	if err != nil {
 		log.Error(err)
 		return nil, err
+	}
+	if eventData.Index < 0 || eventData.Index >= len(bitstring)*8 {
+		return nil, errors.New("status index outside list")
 	}
 
 	hasher := sha256.New()
@@ -244,6 +265,45 @@ func handleVerify(ctx context.Context, event event.Event) (*event.Event, error) 
 	}
 
 	return &answerEvent, nil
+}
+
+func signerVerifyURL(base string) string {
+	base = strings.TrimRight(base, "/")
+	if !strings.HasSuffix(base, "/v1") {
+		base += "/v1"
+	}
+	return base + "/credential/verify"
+}
+
+// Called only after the configured Signer has verified the JWT. A response for
+// another list must not be interpreted as the requested credential's status.
+func validateTokenStatusSubject(body []byte, expected string) error {
+	parts := strings.Split(strings.TrimSpace(string(body)), ".")
+	if len(parts) != 3 {
+		return errors.New("invalid status list JWT")
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return err
+	}
+	var claims struct {
+		Subject    string `json:"sub"`
+		StatusList struct {
+			Bits int `json:"bits"`
+		} `json:"status_list"`
+	}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return err
+	}
+	if claims.Subject != expected {
+		return errors.New("status list subject does not match requested URL")
+	}
+	// This service's reply contract represents boolean revocation, not arbitrary
+	// multi-bit application status codes.
+	if claims.StatusList.Bits != 1 {
+		return errors.New("unsupported status list entry width")
+	}
+	return nil
 }
 
 func verifyStatusListAccept(listType string) string {
@@ -309,6 +369,11 @@ func decodeTokenStatusList(body []byte) ([]byte, error) {
 		return nil, fmt.Errorf("read zlib status list: %w", err)
 	}
 
+	// Token Status Lists pack entries LSB first; the existing database/entity
+	// representation is MSB first. Convert at the wire boundary, not in storage.
+	for i := range bitstring {
+		bitstring[i] = bits.Reverse8(bitstring[i])
+	}
 	return bitstring, nil
 }
 
