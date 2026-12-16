@@ -21,29 +21,20 @@ type statusListJWTEncoder struct {
 }
 
 func (e *statusListJWTEncoder) Encode(v interface{}) error {
-	var token string
-
 	switch value := v.(type) {
 	case string:
-		token = value
+		_, err := e.w.Write([]byte(value))
+		return err
 
 	case []byte:
-		token = string(value)
+		_, err := e.w.Write(value)
+		return err
 
 	default:
 		return fmt.Errorf(
-			"status list JWT encoder: unsupported type %T",
-			v,
+			"status list JWT encoder: unsupported type %T", v,
 		)
 	}
-
-	e.w.Header().Set(
-		"Content-Type",
-		"application/statuslist+jwt",
-	)
-
-	_, err := e.w.Write([]byte(token))
-	return err
 }
 
 func responseEncoder(
@@ -58,42 +49,23 @@ func responseEncoder(
 			"application/statuslist+jwt",
 		)
 
-		return &statusListJWTEncoder{
-			w: w,
-		}
+		return &statusListJWTEncoder{w: w}
 	}
 
 	return goahttp.ResponseEncoder(ctx, w)
 }
 
 func acceptsStatusListJWT(accept string) bool {
-	accept = strings.TrimSpace(accept)
+	mediaType, params, err := mime.ParseMediaType(
+		strings.TrimSpace(accept),
+	)
 
-	//
-	// Wallet interoperability:
-	//
-	// Empty Accept and */* mean that the client accepts any
-	// representation. Since this endpoint returns a Status List JWT,
-	// prefer application/statuslist+jwt.
-	//
-	if accept == "" || accept == "*/*" {
-		return true
+	if err != nil {
+		return false
 	}
 
-	for _, part := range strings.Split(accept, ",") {
-		part = strings.TrimSpace(part)
-
-		mediaType, _, err := mime.ParseMediaType(part)
-		if err != nil {
-			continue
-		}
-
-		if mediaType == "application/statuslist+jwt" {
-			return true
-		}
-	}
-
-	return false
+	return mediaType == "application/statuslist+jwt" &&
+		params["q"] != "0"
 }
 
 func StartGoa(
@@ -119,15 +91,9 @@ func StartGoa(
 
 	statusserver.Mount(mux, server)
 
-	addr := fmt.Sprintf(
-		":%d",
-		conf.ListenPort,
-	)
+	addr := fmt.Sprintf(":%d", conf.ListenPort)
 
-	if err := http.ListenAndServe(
-		addr,
-		mux,
-	); err != nil {
+	if err := http.ListenAndServe(addr, mux); err != nil {
 		panic(err)
 	}
 }

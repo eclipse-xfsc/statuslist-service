@@ -2,10 +2,12 @@ package service
 
 import (
 	"bytes"
+	"compress/gzip"
 	"compress/zlib"
 	"context"
 	"encoding/base64"
 	"fmt"
+	"math/bits"
 	"strings"
 	"time"
 
@@ -74,15 +76,15 @@ func (s *StatusService) GetList(ctx context.Context, p *status.GetListPayload) (
 		groupid = *p.GroupID
 	}
 
-	encodedList, err := encodeStatusList(statusList.Bitstring)
-	if err != nil {
-		return nil, err
-	}
-
 	content := ptrString(p.Accept)
 
 	switch content {
 	case "application/statuslist+jwt":
+		// Convert the stored MSB-first bytes only at the IETF wire boundary.
+		encodedList, err := encodeTokenStatusList(statusList.Bitstring)
+		if err != nil {
+			return nil, err
+		}
 		token, err := signer.RequestTokenSigning(
 			p.TenantID,
 			groupid,
@@ -102,9 +104,18 @@ func (s *StatusService) GetList(ctx context.Context, p *status.GetListPayload) (
 		return string(token), nil
 
 	case "application/vc+ld+json":
+		encodedList, err := encodeW3CStatusList(statusList.Bitstring, statusList.Type)
+		if err != nil {
+			return nil, err
+		}
 		return buildCredential(statusList, encodedList), nil
 
 	default:
+		// Preserve the current technical JSON representation.
+		encodedList, err := encodeStatusList(statusList.Bitstring)
+		if err != nil {
+			return nil, err
+		}
 		return map[string]any{
 			"listId":  p.ListID,
 			"type":    normalizedListType(statusList.Type),
@@ -112,6 +123,33 @@ func (s *StatusService) GetList(ctx context.Context, p *status.GetListPayload) (
 			"list":    encodedList,
 		}, nil
 	}
+}
+
+// encodeW3CStatusList preserves the database's MSB-first bit order.
+func encodeW3CStatusList(stored []byte, listType string) (string, error) {
+	var buf bytes.Buffer
+	writer := gzip.NewWriter(&buf)
+	if _, err := writer.Write(stored); err != nil {
+		return "", fmt.Errorf("compress W3C status list: %w", err)
+	}
+	if err := writer.Close(); err != nil {
+		return "", fmt.Errorf("finalize W3C status list: %w", err)
+	}
+	encoded := base64.RawURLEncoding.EncodeToString(buf.Bytes())
+	switch normalizedListType(listType) {
+	case typeBitstringStatusListCredential, typeBitstringStatusList:
+		return "u" + encoded, nil
+	default:
+		return encoded, nil
+	}
+}
+
+func encodeTokenStatusList(stored []byte) (string, error) {
+	wire := make([]byte, len(stored))
+	for i, value := range stored {
+		wire[i] = bits.Reverse8(value)
+	}
+	return encodeStatusList(wire)
 }
 
 func encodeStatusList(bitstring []byte) (string, error) {

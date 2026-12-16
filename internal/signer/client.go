@@ -77,7 +77,7 @@ func RequestTokenSigning(
 	}
 	defer client.Close()
 
-	payload := tokenClaims(statusList, did, origin, bits, listID, time.Now())
+	payload := tokenStatusClaims(did, origin, statusList, bits, listID, time.Now())
 
 	payloadBytes, err := json.Marshal(payload)
 	if err != nil {
@@ -133,4 +133,18 @@ func RequestTokenSigning(
 	}
 
 	return tokenReply.Token, nil
+}
+
+// tokenStatusClaims uses the issuer identity rather than the list's HTTP origin.
+func tokenStatusClaims(did, origin, statusList string, bits, listID int, now time.Time) map[string]any {
+	return map[string]any{
+		"status_list": map[string]any{
+			"bits": bits,
+			"lst":  statusList,
+		},
+		"iss": did,
+		"sub": fmt.Sprintf("%s/%d", strings.TrimRight(origin, "/"), listID),
+		"iat": now.Unix(),
+		"exp": now.AddDate(1, 0, 0).Unix(),
+	}
 }

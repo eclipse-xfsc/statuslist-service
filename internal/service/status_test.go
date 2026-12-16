@@ -12,8 +12,6 @@ import (
 	"testing"
 
 	goahttp "goa.design/goa/v3/http"
-
-	"github.com/eclipse-xfsc/statuslist-service/internal/database"
 )
 
 //
@@ -73,7 +71,7 @@ func statusValue(bitstring []byte, idx int, bits int) (uint8, error) {
 }
 
 //
-// IETF Token Status List draft-21 encoding
+// Low-level ZLIB encoding (technical JSON and IETF wire bytes)
 //
 
 func TestEncodeStatusList_UsesZlibAndBase64URLNoPadding(t *testing.T) {
@@ -150,6 +148,47 @@ func TestEncodeStatusList_IsNotGzip(t *testing.T) {
 		t.Fatal(
 			"status list uses gzip; IETF Token Status List draft-21 requires zlib/DEFLATE",
 		)
+	}
+}
+
+// Exercise the actual production IETF encoder rather than only the test helper.
+func TestTokenStatusListProductionEncoding(t *testing.T) {
+	stored := []byte{0x90, 0x01}
+	encoded, err := encodeTokenStatusList(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compressed, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := zlib.NewReader(bytes.NewReader(compressed))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	wire, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(wire, []byte{0x09, 0x80}) {
+		t.Fatalf("wire bytes = %x", wire)
+	}
+	if !bytes.Equal(stored, []byte{0x90, 0x01}) {
+		t.Fatalf("storage mutated: %x", stored)
+	}
+	for idx := 0; idx < 16; idx++ {
+		got, err := statusValue(wire, idx, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want uint8
+		if idx == 0 || idx == 3 || idx == 15 {
+			want = 1
+		}
+		if got != want {
+			t.Fatalf("index %d: got %d, want %d", idx, got, want)
+		}
 	}
 }
 
@@ -421,13 +460,6 @@ func TestStatusListJWTEncoderWritesRawCompactJWT(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := rec.Header().Get("Content-Type"); got != "application/statuslist+jwt" {
-		t.Fatalf(
-			"Content-Type = %q, want application/statuslist+jwt",
-			got,
-		)
-	}
-
 	if got := rec.Body.String(); got != token {
 		t.Fatalf(
 			"body = %q, want raw compact JWT",
@@ -467,12 +499,6 @@ func TestStatusListJWTEncoderAcceptsBytes(t *testing.T) {
 		)
 	}
 
-	if got := rec.Header().Get("Content-Type"); got != "application/statuslist+jwt" {
-		t.Fatalf(
-			"Content-Type = %q, want application/statuslist+jwt",
-			got,
-		)
-	}
 }
 
 func TestStatusListJWTEncoderRejectsUnsupportedType(t *testing.T) {
@@ -511,134 +537,43 @@ func TestStatusListJWTEncoderRejectsUnsupportedType(t *testing.T) {
 // IETF Token Status List HTTP Accept negotiation
 //
 
-func TestResponseEncoderUsesStatusListJWTEncoderForExactAccept(t *testing.T) {
-	rec := httptest.NewRecorder()
-
-	ctx := context.WithValue(
-		context.Background(),
-		goahttp.AcceptTypeKey,
-		"application/statuslist+jwt",
-	)
-
-	encoder :=
-		responseEncoder(ctx, rec)
-
-	if _, ok :=
-		encoder.(*statusListJWTEncoder); !ok {
-
-		t.Fatalf(
-			"encoder type = %T, want *statusListJWTEncoder",
-			encoder,
-		)
-	}
-}
-
-func TestResponseEncoderDoesNotUseJWTEncoderForJSON(t *testing.T) {
-	rec := httptest.NewRecorder()
-
-	ctx := context.WithValue(
-		context.Background(),
-		goahttp.AcceptTypeKey,
-		"application/json",
-	)
-
-	encoder :=
-		responseEncoder(ctx, rec)
-
-	if _, ok :=
-		encoder.(*statusListJWTEncoder); ok {
-
-		t.Fatal(
-			"unexpected statusListJWTEncoder for application/json",
-		)
-	}
-}
-
-func TestResponseEncoderAcceptsWildcardAccept(t *testing.T) {
-	rec := httptest.NewRecorder()
-
-	ctx := context.WithValue(
-		context.Background(),
-		goahttp.AcceptTypeKey,
-		"*/*",
-	)
-
-	encoder :=
-		responseEncoder(ctx, rec)
-
-	if _, ok :=
-		encoder.(*statusListJWTEncoder); !ok {
-
-		t.Fatalf(
-			"encoder type = %T, want *statusListJWTEncoder for wildcard Accept",
-			encoder,
-		)
-	}
-}
-
-func TestResponseEncoderAcceptsEmptyAccept(t *testing.T) {
-	rec := httptest.NewRecorder()
-
-	ctx := context.WithValue(
-		context.Background(),
-		goahttp.AcceptTypeKey,
-		"",
-	)
-
-	encoder :=
-		responseEncoder(ctx, rec)
-
-	if _, ok :=
-		encoder.(*statusListJWTEncoder); !ok {
-
-		t.Fatalf(
-			"encoder type = %T, want *statusListJWTEncoder for empty Accept",
-			encoder,
-		)
-	}
-}
-
-func TestResponseEncoderAcceptsCombinedMediaTypes(t *testing.T) {
-	rec := httptest.NewRecorder()
-
-	ctx := context.WithValue(
-		context.Background(),
-		goahttp.AcceptTypeKey,
-		"application/statuslist+jwt, application/json;q=0.5",
-	)
-
-	encoder :=
-		responseEncoder(ctx, rec)
-
-	if _, ok :=
-		encoder.(*statusListJWTEncoder); !ok {
-
-		t.Fatalf(
-			"encoder type = %T, want *statusListJWTEncoder",
-			encoder,
-		)
-	}
-}
-
-func TestResponseEncoderAcceptsStatusListJWTWithParameters(t *testing.T) {
-	rec := httptest.NewRecorder()
-
-	ctx := context.WithValue(
-		context.Background(),
-		goahttp.AcceptTypeKey,
-		"application/statuslist+jwt;q=1.0",
-	)
-
-	encoder :=
-		responseEncoder(ctx, rec)
-
-	if _, ok :=
-		encoder.(*statusListJWTEncoder); !ok {
-
-		t.Fatalf(
-			"encoder type = %T, want *statusListJWTEncoder",
-			encoder,
-		)
+func TestResponseEncoderNegotiation(t *testing.T) {
+	for _, tc := range []struct {
+		name, accept string
+		jwt          bool
+	}{
+		{"explicit JWT", "application/statuslist+jwt", true},
+		{"JSON", "application/json", false},
+		{"W3C", "application/vc+ld+json", false},
+		{"wildcard", "*/*", false},
+		{"empty", "", false},
+		{"combined media types (simple negotiation)", "application/statuslist+jwt, application/json;q=0.5", false},
+		{"JWT with parameters", "application/statuslist+jwt;q=1.0", true},
+		{"JWT excluded", "application/statuslist+jwt;q=0", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			ctx := context.WithValue(context.Background(), goahttp.AcceptTypeKey, tc.accept)
+			encoder := responseEncoder(ctx, rec)
+			_, isJWT := encoder.(*statusListJWTEncoder)
+			if isJWT != tc.jwt {
+				t.Fatalf("encoder type = %T, want JWT = %t", encoder, tc.jwt)
+			}
+			if tc.jwt {
+				// Goa commits the HTTP status before calling Encode.
+				rec.WriteHeader(200)
+				token := "eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.signature"
+				if err := encoder.Encode(token); err != nil {
+					t.Fatal(err)
+				}
+				if got := rec.Result().Header.Get("Content-Type"); got != "application/statuslist+jwt" {
+					t.Fatalf("Content-Type = %q", got)
+				}
+				if rec.Body.String() != token {
+					t.Fatalf("unexpected body: %q", rec.Body.String())
+				}
+			}
+		})
 	}
 }
 
@@ -652,8 +587,11 @@ func TestBuildBitstringStatusListCredential_ConformsToVCBitstringStatusList(t *t
 			"BitstringStatusListCredential",
 		)
 
-	credential :=
-		buildCredential(list, "abc")
+	encoded, err := encodeW3CStatusList(list.Bitstring, list.Type)
+	if err != nil {
+		t.Fatal(err)
+	}
+	credential := buildCredential(list, encoded)
 
 	subject :=
 		credential["credentialSubject"].(map[string]any)
@@ -711,7 +649,10 @@ func TestBuildBitstringStatusListCredential_ConformsToVCBitstringStatusList(t *t
 		)
 	}
 
-	if subject["encodedList"] != "abc" {
+	if !strings.HasPrefix(encoded, "u") {
+		t.Fatal("missing multibase prefix")
+	}
+	if subject["encodedList"] != encoded {
 		t.Fatalf(
 			"encodedList = %v",
 			subject["encodedList"],
@@ -729,8 +670,11 @@ func TestBuildStatusList2021Credential_ConformsToStatusList2021Shape(t *testing.
 			"StatusList2021",
 		)
 
-	credential :=
-		buildCredential(list, "abc")
+	encoded, err := encodeW3CStatusList(list.Bitstring, list.Type)
+	if err != nil {
+		t.Fatal(err)
+	}
+	credential := buildCredential(list, encoded)
 
 	subject :=
 		credential["credentialSubject"].(map[string]any)
@@ -788,7 +732,7 @@ func TestBuildStatusList2021Credential_ConformsToStatusList2021Shape(t *testing.
 		)
 	}
 
-	if subject["encodedList"] != "abc" {
+	if subject["encodedList"] != encoded {
 		t.Fatalf(
 			"encodedList = %v",
 			subject["encodedList"],
@@ -817,30 +761,6 @@ func TestBuildCredential_DefaultsToStatusList2021(t *testing.T) {
 			"credentialSubject.type = %v",
 			subject["type"],
 		)
-	}
-}
-
-//
-// Shared fixtures
-//
-
-func testStatusList(
-	statusType string,
-) *database.StatusListWithSigner {
-
-	return &database.StatusListWithSigner{
-		TenantID:  "tenant-a",
-		ListID:    8,
-		Type:      statusType,
-		Version:   1,
-		DID:       "did:web:issuer.example",
-		KeyRef:    "key-1",
-		Namespace: "issuer-a",
-		Group:     "group-a",
-		Origin:    "https://issuer.example",
-		Purpose:   "revocation",
-		StatusURL: "/status/tenant-a/8",
-		Bitstring: make([]byte, 16*1024),
 	}
 }
 

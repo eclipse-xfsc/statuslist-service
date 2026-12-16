@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/cloudevents/sdk-go/v2/event"
 	cloudeventprovider "github.com/eclipse-xfsc/cloud-event-provider"
@@ -109,7 +110,7 @@ func handleCreate(ctx context.Context, event event.Event) (*event.Event, error) 
 		},
 		ListId:    statusData.ListId,
 		Index:     statusData.Index,
-		StatusUrl: eventData.Origin + "/" + statusData.StatusUrl,
+		StatusUrl: strings.TrimRight(eventData.Origin, "/") + "/" + statusData.StatusUrl,
 		Purpose:   purposeOrDefault(eventData.Purpose),
 		Type:      typeOrDefault(eventData.Type),
 	}
@@ -118,6 +119,12 @@ func handleCreate(ctx context.Context, event event.Event) (*event.Event, error) 
 }
 
 func handleVerify(ctx context.Context, event event.Event) (*event.Event, error) {
+	timeout := statusConf.VerifyTimeout
+	if timeout <= 0 {
+		timeout = 4 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	var eventData messaging.VerifyStatusListEntryRequest
 	if err := json.Unmarshal(event.Data(), &eventData); err != nil {
 		log.Error(err)
@@ -326,6 +333,15 @@ func decodeCredentialStatusList(body []byte) ([]byte, error) {
 	encodedList, ok := credentialSubject["encodedList"].(string)
 	if !ok {
 		return nil, errors.New("encodedList not found")
+	}
+
+	// Strip the multibase prefix only for the W3C v1.0 representation.
+	// Legacy StatusList2021 uses unprefixed base64url.
+	if subjectType, _ := credentialSubject["type"].(string); subjectType == "BitstringStatusList" {
+		if !strings.HasPrefix(encodedList, "u") {
+			return nil, errors.New("BitstringStatusList encodedList requires multibase base64url prefix u")
+		}
+		encodedList = strings.TrimPrefix(encodedList, "u")
 	}
 
 	compressedList, err := base64.RawURLEncoding.DecodeString(encodedList)
