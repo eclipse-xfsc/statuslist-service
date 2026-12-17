@@ -235,26 +235,6 @@ func buildStatusList2021Credential(list *database.StatusListWithSigner, encodedL
 	}
 }
 
-func preferredContentType(accept string) string {
-	value := strings.TrimSpace(accept)
-
-	value = strings.ToLower(value)
-
-	if strings.Contains(value, "application/vc+ld+json") {
-		return "vc+ld+json"
-	}
-
-	if strings.Contains(value, "application/statuslist+jwt") {
-		return "statuslist+jwt"
-	}
-
-	if strings.Contains(value, "application/json") {
-		return "json"
-	}
-
-	return value
-}
-
 func normalizedListType(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "bitstringstatuslistcredential":

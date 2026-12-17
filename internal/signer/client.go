@@ -3,7 +3,6 @@ package signer
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -129,7 +128,7 @@ func RequestTokenSigning(
 	}
 
 	if tokenReply.Error != nil {
-		return nil, errors.New(tokenReply.Error.Msg)
+		return nil, fmt.Errorf("%s", tokenReply.Error.Msg)
 	}
 
 	return tokenReply.Token, nil

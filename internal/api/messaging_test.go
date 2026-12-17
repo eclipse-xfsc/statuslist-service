@@ -5,6 +5,7 @@ import (
 	"compress/zlib"
 	"encoding/base64"
 	"encoding/json"
+	"math/bits"
 	"testing"
 
 	"github.com/klauspost/compress/gzip"
@@ -38,6 +39,9 @@ func TestDecodeTokenStatusListUsesZlib(t *testing.T) {
 	got, err := decodeVerifiedStatusList([]byte(token), "application/statuslist+jwt")
 	if err != nil {
 		t.Fatal(err)
+	}
+	for i := range want {
+		want[i] = bits.Reverse8(want[i])
 	}
 	if !bytes.Equal(got, want) {
 		t.Fatalf("decoded list = %v, want %v", got, want)
